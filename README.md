@@ -3,7 +3,9 @@
 [![CI - TaskList](https://github.com/gustadev06/TaskList/actions/workflows/tasklist.yml/badge.svg)](https://github.com/gustadev06/TaskList/actions/workflows/tasklist.yml)
 [![Docker Hub](https://img.shields.io/badge/Docker%20Hub-gustavin06%2Ftasklist--api-2496ED?logo=docker&logoColor=white)](https://hub.docker.com/r/gustavin06/tasklist-api)
 
-Gerenciador de tarefas com **API REST em Node.js/Express**, **frontend em React (Vite)**, **testes automatizados**, **Docker** e **pipeline de CI** no GitHub Actions que publica a imagem no Docker Hub.
+**No ar:** [app](https://tasklist-vk4r.onrender.com) · [API](https://tasklist-api-feo0.onrender.com)
+
+Gerenciador de tarefas com **API REST em Node.js/Express**, **frontend em React (Vite)**, **testes automatizados**, **Docker** e **pipeline de CI/CD** no GitHub Actions que publica a imagem no Docker Hub e faz o deploy no Render.
 
 ## Sumário
 
@@ -18,6 +20,7 @@ Gerenciador de tarefas com **API REST em Node.js/Express**, **frontend em React 
   7. [Docker](#7-docker)
   8. [Pipeline de CI](#8-pipeline-de-ci-github-actions)
   9. [Versão de produção do frontend (opcional)](#9-versão-de-produção-do-frontend-opcional)
+  10. [Deploy no Render (CD)](#10-deploy-no-render-cd)
 - [Terminais durante o uso](#terminais-durante-o-uso)
 - [Problemas comuns](#problemas-comuns)
 
@@ -27,19 +30,20 @@ Gerenciador de tarefas com **API REST em Node.js/Express**, **frontend em React 
 
 ### Objetivo
 
-O TaskList permite **criar, listar, editar, concluir e excluir tarefas**. A solução tem uma API REST em Node.js/Express e uma interface web em React. A API é empacotada numa imagem Docker, e um pipeline de CI testa o código e, só se todos os testes passarem, publica a imagem no Docker Hub.
+O TaskList permite **criar, listar, editar, concluir e excluir tarefas**. A solução tem uma API REST em Node.js/Express e uma interface web em React. A API é empacotada numa imagem Docker, e um pipeline de CI testa o código e, só se todos os testes passarem, publica a imagem no Docker Hub e manda o Render colocar essa versão no ar.
 
 ### Escopo
 
 | Dentro do escopo | Fora do escopo |
 | --- | --- |
 | CRUD de tarefas pela API REST | Login e cadastro de usuários |
-| Validação dos dados (título obrigatório, até 200 caracteres) | Banco de dados |
-| Persistência das tarefas em arquivo JSON | Deploy em servidor ou nuvem |
+| Validação dos dados (título obrigatório, até 200 caracteres) | Monitoramento em produção (só conceitual) |
+| Persistência das tarefas em arquivo JSON | Banco de dados persistente na nuvem |
 | Frontend web integrado à API | Categorias, prazos ou prioridades |
 | Testes automatizados (unitários e de integração) | |
 | Containerização da API com Docker | |
 | Pipeline de CI com publicação no Docker Hub | |
+| Deploy automático da API e hospedagem do frontend no Render | |
 
 ### Tecnologias
 
@@ -49,8 +53,9 @@ O TaskList permite **criar, listar, editar, concluir e excluir tarefas**. A solu
 | Frontend | React + Vite + Tailwind |
 | Testes | `node:test` (nativo do Node, sem biblioteca extra) |
 | Container | Docker (`node:22-alpine`) |
-| CI | GitHub Actions |
+| CI/CD | GitHub Actions |
 | Registry | Docker Hub |
+| Hospedagem | Render (API como Web Service, frontend como Static Site) |
 
 ### Estrutura
 
@@ -293,20 +298,24 @@ flowchart LR
   A[git push] --> B[Job 1: Testes]
   B -->|passou| C[Job 2: Build e push da imagem]
   C --> D[(Docker Hub)]
+  C -->|só na main| E[Job 3: Deploy no Render]
+  E --> F[API no ar]
 ```
 
 1. **Testes**: instala as dependências (`npm ci`) e roda `npm test`
 2. **Build e publicação no Docker Hub**: só roda se os testes passarem (`needs: test`). Builda a imagem e publica com duas tags:
    - `latest` → sempre a versão mais nova
    - o hash do commit → identifica exatamente qual código gerou a imagem
+3. **Deploy no Render** (só na `main`): chama o deploy hook do Render passando a imagem com o hash do commit. O Render baixa essa imagem do Docker Hub e coloca no ar. Detalhes na [seção 10](#10-deploy-no-render-cd).
 
 **Quando roda:**
 
 | Evento | O que acontece |
 | --- | --- |
-| Push na `main` ou `develop` | Testes + build + publicação |
+| Push na `main` | Testes + build + publicação + deploy no Render |
+| Push na `develop` | Testes + build + publicação (sem deploy) |
 | Pull request para a `main` | Só os testes |
-| Botão **Run workflow** na aba Actions | Testes + build + publicação (manual) |
+| Botão **Run workflow** na aba Actions | O mesmo do push na branch escolhida (manual) |
 
 #### Configuração (só uma vez)
 
@@ -323,8 +332,9 @@ flowchart LR
 | --- | --- | --- |
 | Variables | `DOCKERHUB_USERNAME` | Usuário do Docker Hub (ex.: `gustavin06`) |
 | Secrets | `DOCKERHUB_TOKEN` | O token `dckr_pat_...` |
+| Secrets | `RENDER_DEPLOY_HOOK_URL` | O deploy hook da API no Render ([seção 10](#10-deploy-no-render-cd)) |
 
-> O token fica num **secret**: não aparece no código nem nos logs.
+> O token e o deploy hook ficam em **secrets**: não aparecem no código nem nos logs.
 
 #### Disparar e acompanhar
 
@@ -335,7 +345,7 @@ git push
 ```
 
 1. Abra a [aba Actions](https://github.com/gustadev06/TaskList/actions) e clique no run do **CI - TaskList**
-2. Veja os dois jobs: **Testes** → **Build e publicação no Docker Hub**
+2. Veja os três jobs: **Testes** → **Build e publicação no Docker Hub** → **Deploy no Render**
 3. Confira a imagem nas [tags do Docker Hub](https://hub.docker.com/r/gustavin06/tasklist-api/tags): `latest` e o hash do commit
 
 Se algum teste falhar, o job de testes fica vermelho e **nenhuma imagem é publicada**.
@@ -349,6 +359,52 @@ node dist/index.js
 ```
 
 Abra http://localhost:4173 (a API precisa continuar rodando na 3000).
+
+### 10. Deploy no Render (CD)
+
+A aplicação fica no ar no [Render](https://render.com), no plano gratuito, em dois serviços:
+
+| Serviço | Tipo no Render | De onde vem | Endereço |
+| --- | --- | --- | --- |
+| API | Web Service (Existing Image) | Imagem `gustavin06/tasklist-api` do Docker Hub | https://tasklist-api-feo0.onrender.com |
+| Frontend | Static Site | Pasta `frontend/` do repositório | https://tasklist-vk4r.onrender.com |
+
+**Como o deploy da API acontece:** depois que os testes passam e a imagem é publicada, o job **Deploy no Render** chama o deploy hook com a imagem do commit (`gustavin06/tasklist-api:<hash>`). O Render baixa essa imagem e troca a versão no ar. Assim, o que está no ar é sempre uma imagem que passou nos testes.
+
+**Como o deploy do frontend acontece:** o Render rebuilda o Static Site sozinho a cada push na `main`.
+
+#### Configuração (só uma vez)
+
+**API:**
+
+1. No Render: **+ New → Web Service → Existing Image**
+2. Image URL: `docker.io/gustavin06/tasklist-api:latest`
+3. Name `tasklist-api`, Region **Virginia (US East)**, Instance Type **Free** → **Deploy Web Service**
+4. Na API criada: **Settings → Deploy Hook** → copie a URL
+5. No GitHub, crie o secret `RENDER_DEPLOY_HOOK_URL` com essa URL ([seção 8](#configuração-só-uma-vez))
+
+**Frontend:**
+
+1. No Render: **+ New → Static Site** e conecte o repositório `TaskList`
+2. Preencha:
+
+| Campo | Valor |
+| --- | --- |
+| Branch | `main` |
+| Root Directory | `frontend` |
+| Build Command | `npx --yes pnpm@10.4.1 install --frozen-lockfile && npx --yes pnpm@10.4.1 build` |
+| Publish Directory | `dist/public` |
+
+3. Em **Environment Variables**, adicione:
+
+| Nome | Valor |
+| --- | --- |
+| `VITE_API_URL` | A URL da API no Render (sem `/` no final) |
+| `SKIP_INSTALL_DEPS` | `true` (impede o Render de instalar com npm antes do pnpm) |
+
+4. **Deploy Static Site**
+
+> **Plano gratuito:** a API "dorme" depois de uns 15 minutos sem acesso, e a primeira requisição depois disso demora cerca de 1 minuto. Antes de apresentar, abra a URL da API para acordá-la. As tarefas ficam num arquivo dentro do container, então somem a cada novo deploy ou reinício.
 
 ---
 

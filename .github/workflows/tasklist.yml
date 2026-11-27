@@ -66,3 +66,25 @@ jobs:
           tags: |
             ${{ vars.DOCKERHUB_USERNAME }}/${{ env.IMAGE_NAME }}:latest
             ${{ vars.DOCKERHUB_USERNAME }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
+
+  # 3ª etapa (CD): só roda depois que a imagem foi publicada, e só na main
+  # Toca a "campainha" do Render para ele subir a imagem que acabou de ser testada
+  deploy:
+    name: Deploy no Render
+    runs-on: ubuntu-latest
+    needs: docker                      # só começa se o job 2 (Docker Hub) deu certo
+    if: github.ref == 'refs/heads/main'  # só faz deploy quando o push é na main
+
+    steps:
+      - name: Disparar o deploy no Render
+        env:
+          # o link da campainha, tirado do cofre
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+          # a imagem com a etiqueta do "lote" (o código do commit)
+          IMAGEM: docker.io/${{ vars.DOCKERHUB_USERNAME }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
+        run: |
+          echo "Publicando no Render a imagem $IMAGEM"
+          curl --fail --silent --show-error --get "$RENDER_DEPLOY_HOOK_URL" --data-urlencode "imgURL=$IMAGEM"
+
+            
+
